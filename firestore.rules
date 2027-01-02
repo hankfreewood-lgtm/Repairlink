@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(ws) { return signedIn() && exists(/databases/$(database)/documents/workspaces/$(ws)/members/$(request.auth.uid)); }
+    function isAdmin(ws) { return isMember(ws) && get(/databases/$(database)/documents/workspaces/$(ws)/members/$(request.auth.uid)).data.role == 'admin'; }
+    match /workspaces/{ws} {
+      allow read: if isMember(ws);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isAdmin(ws);
+      match /members/{uid} { allow read: if isMember(ws) || request.auth.uid == uid; allow create, update, delete: if isAdmin(ws); }
+      match /customers/{id} { allow read, create, update: if isMember(ws); allow delete: if isAdmin(ws); }
+      match /repairs/{id} {
+        allow read, create, update: if isMember(ws); allow delete: if isAdmin(ws);
+        match /history/{e} { allow read, create: if isMember(ws); allow update, delete: if false; }
+        match /photos/{p} { allow read, create: if isMember(ws); allow update, delete: if isAdmin(ws); }
+      }
+      match /parts/{id} { allow read, create, update: if isMember(ws); allow delete: if isAdmin(ws); }
+      match /activities/{id} { allow read, create: if isMember(ws); allow update, delete: if false; }
+    }
+    match /{d=**} { allow read, write: if false; }
+  }
+}
